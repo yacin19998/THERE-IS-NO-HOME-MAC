@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<script>
+/* Touch-device detection (phones / tablets). Adds class "touch" to <html>; ?touch forces it on, ?notouch forces it off. PC keyboard + mouse is never affected. */
+(function () {
+  var q = location.search, t = false;
+  try { t = !!(window.matchMedia && (matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches))); } catch (e) { /* ignore */ }
+  if (/[?&]touch\b/.test(q)) t = true; if (/[?&]notouch\b/.test(q)) t = false;
+  window.__isTouch = t; if (t) document.documentElement.className += ' touch';
+})();
+</script>
+<title>THERE IS NO HOME - Chapter: The Return</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./libs/three/three.module.js", "three/addons/": "./libs/three/examples/jsm/" } }
+</script>
+<!-- Playgama SDK omitted in the standalone macOS build. -->
+<script>
+/* Playgama Bridge: initialise the SDK as early as possible, tell the platform when the game is ready. Safe when the SDK is absent (offline / itch.io). */
+(function () {
+  if (typeof bridge === 'undefined' || !bridge || typeof bridge.initialize !== 'function') return;
+  var ready = false;
+  function sendReady() {
+    if (ready) return; ready = true;
+    try { bridge.platform.sendMessage('game_ready'); } catch (e) { /* ignore */ }
+  }
+  function waitMenu() {
+    var t = setInterval(function () { if (window.__game && window.__game.mode && window.__game.mode !== 'loading') { clearInterval(t); sendReady(); } }, 200);
+  }
+  var p; try { p = bridge.initialize(); } catch (e) { p = null; }
+  if (p && p.then) p.then(waitMenu, waitMenu); else waitMenu();
+})();
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- opening cinematic: plays on every launch. The first click/tap/key starts it and requests fullscreen at the same moment. -->
+<div id="intro">
+  <video id="intro-video" src="assets/intro/there_is_no_home.mp4" preload="metadata" playsinline disablepictureinpicture controlslist="nodownload noplaybackrate nofullscreen"></video>
+  <button id="intro-skip" type="button" class="hidden">SKIP</button>
+  <div id="intro-start"><p>CLICK TO BEGIN</p></div>
+  <div id="warning" class="hidden">
+    <h2>CONTENT WARNING</h2>
+    <h1>THERE IS NO HOME</h1>
+    <p>This game contains:</p>
+    <ul>
+      <li>Psychological Horror</li>
+      <li>Scary Scenes and Disturbing Imagery</li>
+      <li>Sudden Loud Sounds</li>
+      <li>Intense and Unsettling Atmosphere</li>
+    </ul>
+    <strong>PLAYER DISCRETION IS ADVISED</strong>
+  </div>
+</div>
+<script>if (window.__isTouch) { var __p = document.querySelector('#intro-start p'); if (__p) __p.textContent = 'TAP TO BEGIN'; }</script>
+<script>
+(function () {
+  var root = document.getElementById('intro'), v = document.getElementById('intro-video'), skip = document.getElementById('intro-skip'), start = document.getElementById('intro-start');
+  if (!root) return;
+  window.__introActive = true;   // the game loop does no 3D work while the cinematic overlay is up (see Game.frame)
+  var finished = false, begun = false, watch = 0;
+  function reveal() {
+    // after the video: the content warning shows by itself for ~4 s, fades, then the existing main-menu reveal follows
+    var w = document.getElementById('warning'); w.classList.remove('hidden'); void w.offsetWidth; w.classList.add('show');
+    setTimeout(function () { w.classList.remove('show'); }, 4000);
+    setTimeout(function () { w.remove(); fadeOut(); }, 4700);
+  }
+  function fadeOut() {
+    // fade the black overlay away once the existing main menu is ready (or after a safety delay)
+    var t0 = Date.now();
+    (function wait() {
+      var g = window.__game, ready = g && g.mode !== 'loading', failed = !document.getElementById('load-error').classList.contains('hidden');
+      if (ready || failed || Date.now() - t0 > 20000) {
+        window.__introActive = false;   // resume rendering as the overlay starts to fade, so the menu is live when revealed
+        root.classList.add('out');
+        var gone = function () { if (root.parentNode) root.remove(); };
+        root.addEventListener('transitionend', gone); setTimeout(gone, 1400);
+      } else setTimeout(wait, 80);
+    })();
+  }
+  function finish() {
+    if (finished) return; finished = true; clearInterval(watch);
+    window.removeEventListener('keydown', onKey, true);
+    try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) { /* ignore */ }
+    skip.classList.add('hidden'); start.classList.add('hidden'); skip.onclick = null; start.onclick = null;
+    try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* ignore */ }   // stops picture and sound immediately
+    v.classList.add('gone');
+    setTimeout(reveal, 450);                                                                                                               // brief fade to black first
+  }
+  // Runs inside the player's first click / tap / key press: fullscreen and playback start together (browsers require this gesture).
+  function begin() {
+    if (begun || finished) return; begun = true;
+    start.classList.add('hidden'); skip.classList.remove('hidden');
+    var el = document.documentElement, rf = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    try { var r = rf && rf.call(el); if (r && r.catch) r.catch(function () { /* fullscreen refused: keep playing windowed */ }); } catch (e) { /* ignore */ }
+    try { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }  // lets a short Esc press skip while in fullscreen
+    var p = v.play();
+    if (p && p.catch) p.catch(function (err) { if (!finished && !(err && err.name === 'AbortError')) finish(); });
+    // never leave a black screen: if the picture does not start, or stops advancing for ~8 s (network stall), continue to the content warning and main menu
+    var last = -1, still = 0, t0 = Date.now();
+    watch = setInterval(function () {
+      if (finished) return;
+      if (v.currentTime === last && !v.ended) still++; else { still = 0; last = v.currentTime; }
+      if (still >= (v.currentTime > 0 ? 8 : 12)) finish();
+    }, 1000);
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(); }
+    else if (!begun && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopImmediatePropagation(); begin(); }
+  }
+  window.addEventListener('keydown', onKey, true);
+  skip.onclick = function (e) { e.stopPropagation(); finish(); };
+  start.onclick = begin;
+  v.addEventListener('ended', finish);
+  v.addEventListener('error', finish);   // missing/undecodable file: go straight to the menu
+})();
+</script>
+
+
+
+<div id="vignette"></div><div id="hidevig"></div><div id="flashfx"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="prompt" class="hidden"><span class="key">E</span><span id="prompt-text"></span><div id="hold"><i></i></div></div>
+  <div id="objective"><small>OBJECTIVE</small><span id="objective-text"></span></div>
+  <div id="pickups"></div>
+  <div id="subtitle"></div>
+</div>
+
+<!-- screens -->
+<div id="loading" class="screen">
+  <h1>THERE IS NO HOME</h1><h2>CHAPTER: THE RETURN</h2>
+  <div class="bar"><i id="load-bar"></i></div><p id="load-text">Loading&hellip;</p>
+  <p id="load-error" class="hidden"></p>
+</div>
+
+<div id="mainmenu" class="screen hidden">
+  <div class="menu-box">
+    <h1>THERE IS NO HOME</h1><h2>CHAPTER: THE RETURN</h2>
+    <button id="btn-new">New Game</button>
+    <button id="btn-continue">Continue</button>
+    <button id="btn-settings">Settings</button>
+    <button id="btn-quit">Quit</button>
+    <p class="small">WASD move &middot; Mouse look &middot; SHIFT run &middot; CTRL / C crouch &middot; SPACE jump &middot; E interact &middot; F flashlight &middot; ESC pause</p>
+    <p class="small dim">Headphones recommended. There is no music.</p>
+  </div>
+</div>
+
+<div id="pause" class="screen hidden">
+  <div class="menu-box">
+    <h2>PAUSED</h2>
+    <button id="btn-resume">Resume</button>
+    <button id="btn-pause-settings">Settings</button>
+    <button id="btn-pause-menu">Main Menu</button>
+  </div>
+</div>
+
+<div id="settings" class="screen hidden">
+  <div class="menu-box wide">
+    <h2>SETTINGS</h2>
+    <label>Mouse sensitivity <input id="s-sens" type="range" min="0.3" max="2.5" step="0.05"><b id="v-sens"></b></label>
+    <label>Master volume <input id="s-master" type="range" min="0" max="1" step="0.05"><b id="v-master"></b></label>
+    <label>Sound effects volume <input id="s-sfx" type="range" min="0" max="1" step="0.05"><b id="v-sfx"></b></label>
+    <label>Brightness <input id="s-bright" type="range" min="0.6" max="1.8" step="0.05"><b id="v-bright"></b></label>
+    <label>Resolution scale <select id="s-res"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
+    <label>Graphics quality <select id="s-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Shadow quality <select id="s-shadows"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Voice lines (text-to-speech) <input id="s-voice" type="checkbox"></label>
+    <label>Fullscreen <button id="s-full" type="button">Toggle fullscreen</button></label>
+    <button id="btn-settings-back">Back</button>
+  </div>
+</div>
+
+<div id="reader" class="screen hidden">
+  <div class="paper"><h3 id="reader-title"></h3><canvas id="reader-img" width="420" height="280"></canvas><pre id="reader-text"></pre><p class="small">Press E or click to close</p></div>
+</div>
+
+<div id="terminal" class="screen hidden"><pre id="terminal-text"></pre></div>
+
+<div id="dead" class="screen hidden">
+  <h2 id="dead-title">HE FOUND YOU</h2>
+  <button id="btn-retry">Try again</button><button id="btn-dead-menu">Main Menu</button>
+</div>
+
+<div id="keypad" class="screen hidden">
+  <div class="kp-box" id="kp-box">
+    <h3>SECURITY OFFICE &mdash; ENTER CODE</h3>
+    <div id="kp-display">- - - -</div>
+    <div id="kp-grid"></div>
+    <p class="small">Type the digits or click the keys &middot; Enter to confirm &middot; Esc / E to step back</p>
+  </div>
+</div>
+
+<div id="wiring" class="screen hidden">
+  <div class="wr-box" id="wr-box">
+    <h3>GEN-1 CONTROL BOARD &mdash; WIRE THE RELAY</h3>
+    <div class="wr-cols"><div id="wr-wires"></div><div id="wr-terms"></div></div>
+    <div class="wr-row"><button id="wr-test" type="button">Test circuit</button><button id="wr-clear" type="button">Clear</button><button id="wr-close" type="button">Step back</button></div>
+    <p id="wr-msg" class="small">Pick a wire, then the terminal it belongs to.</p>
+  </div>
+</div>
+
+<div id="clickpause" class="hidden"><p>Click to continue</p></div>
+<div id="fade"></div>
+<div id="titlecard" class="hidden"></div>
+<div id="ending" class="hidden"><h1>THERE IS NO HOME</h1><h2>CHAPTER 1 COMPLETE</h2><h3>TO BE CONTINUED...</h3><button id="btn-end-menu" class="hidden">Main Menu</button></div>
+
+<script>
+/* Plain (non-module) guard: explains the usual reasons the game cannot start. */
+setTimeout(function () {
+  if (window.__gameLoaded) return;
+  var e = document.getElementById('load-error'), t = document.getElementById('load-text');
+  if (!e) return; t.textContent = '';
+  e.classList.remove('hidden');
+  if (location.protocol === 'file:') {
+    e.innerHTML = 'The game could not start.<br><br>You opened index.html directly (file://). Browsers block ES modules there.<br>Close this tab and start the game with <b>START_GAME.bat</b> (Windows) or <b>start_game.sh</b> (Mac/Linux), or upload the ZIP to itch.io as an HTML5 game.';
+    return;
+  }
+  e.innerHTML = 'The game could not start.<br><br>Checking Three.js&hellip;';
+  fetch('libs/three/three.module.js', { method: 'HEAD' }).then(function (r) {
+    e.innerHTML = 'The game could not start.<br><br>' + (r.ok
+      ? 'Three.js was found, so a script failed to load. Press <b>F12</b> and look at the Console tab for the red error, then press <b>Ctrl+F5</b> to reload.'
+      : 'Three.js is missing: <b>libs/three/three.module.js</b> returned HTTP ' + r.status + '.');
+  }).catch(function () {
+    e.innerHTML = 'The game could not start.<br><br>Could not reach the local server. Keep the START_GAME window open and reload the page.';
+  });
+}, 4000);
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
