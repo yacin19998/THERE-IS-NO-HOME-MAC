@@ -1,0 +1,40 @@
+﻿name: Build THERE IS NO HOME for macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout game
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build macOS applications
+        run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
+
+      - name: Upload Mac installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: THERE-IS-NO-HOME-MAC-BUILDS
+          path: |
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+          retention-days: 30
